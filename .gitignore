@@ -1,0 +1,14 @@
+# Local user configuration (may contain organization/repo/team names)
+config.yaml
+config.local.yaml
+
+# Local review reports, state, and temporary git worktrees
+.pr-auto-review/
+.worktrees/
+
+# Scratch planning workspaces
+.superpowers/
+
+# OS and logs
+.DS_Store
+*.log

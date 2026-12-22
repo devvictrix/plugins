@@ -1,0 +1,54 @@
+# PR Auto Review configuration template.
+# Copy to `config.yaml` (gitignored) and customize for your team/repositories.
+# In CI/CD (`mode: single-pr`), any field below can also be overridden inline in the prompt or via environment variables.
+
+mode: batch                       # batch (Scheduler / multi-repo polling) | single-pr (CI/CD / single PR event)
+
+platform: github                  # github | ado
+platform_config:
+  github:
+    owner: your-org               # GitHub organization or username
+    repos: [repo-a, repo-b]       # Used in batch mode (single-pr passes repo/pr directly)
+    tool: auto                    # auto (gh CLI -> MCP) | gh | mcp
+  ado:
+    organization: your-org        # Organization name on dev.azure.com
+    project: "Your Project"       # Project name on Azure DevOps
+    repos: [repo-a]
+    tool: auto                    # auto (MCP -> az CLI) | mcp | az
+
+# Optional path containing local clones (<workspace_dir>/<repo>).
+# When empty or when a repo is not cloned locally, the skill falls back to API-only inspection (no auto-clone).
+workspace_dir: ""
+
+tracker: github-issues            # github-issues | ado-wi | jira | linear | none
+tracker_config:
+  key_pattern: ""                 # Optional regex override to extract ticket keys from branch/title (e.g. "PROJ-\\d+")
+
+# --- Batch mode filters (ignored in single-pr mode) ---
+targets: [main, develop]          # Target base branches to monitor
+authors: []                       # Empty = review all authors | list of logins (GitHub) or displayNames (ADO)
+since_hours: 24                   # Lookback window for PR creation or update time
+include_completed: false          # true = also review already-merged PRs as follow-up (never votes, never opens Active threads)
+
+# --- Review engine ---
+review:
+  max_diff_lines: 1000            # Above this threshold: focus on highest-risk hunks and disable auto-approve
+  execution: auto                 # auto (parallel subagents if available, else isolated sequential) | parallel | sequential
+  allow_scoped_tests: false       # false = strict static-only (recommended for CI) | true = allow 1-worker single-file test
+  convention_files:               # Optional repo convention docs to read if present (missing files do not fail the run)
+    - AGENTS.md
+    - CLAUDE.md
+
+# --- Output & Auto-Approve ---
+post_to_pr: true                  # false = dry-run (write local reports only; do not comment or vote)
+output:
+  language: en                    # en | th (language of PR comments)
+  parts: [summary]                # [summary] | [summary, pinpoint]
+  comment_marker: "<!-- pr-auto-review -->"
+  save_reports: true              # Save per-PR review reports and batch daily summaries locally
+  report_dir: ".pr-auto-review"   # Directory for state.json, per-PR reviews, and daily batch logs
+
+approve:
+  enabled: false                  # Opt-in safety default; set true only when ready for automated approvals
+  block_levels: [P0, P1]          # Levels that block auto-approve (unverified findings always block too)
+  withdraw_on_regression: true    # Withdraw a prior approval if a re-review on a new commit finds a blocking issue
