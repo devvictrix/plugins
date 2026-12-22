@@ -44,7 +44,7 @@ post_to_pr: true                  # false = dry-run (write local reports only; d
 output:
   language: en                    # en | th (language of PR comments)
   parts: [summary]                # [summary] | [summary, pinpoint]
-  comment_marker: "<!-- pr-auto-review -->"
+  comment_marker: "<!-- pr-auto-review -->" # Trailing `-->` is stripped to form `marker_prefix` when embedding `sha:<40-char>`
   save_reports: true              # Save per-PR review reports and batch daily summaries locally
   report_dir: ".pr-auto-review"   # Directory for state.json, per-PR reviews, and daily batch logs
 

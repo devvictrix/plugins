@@ -6,11 +6,11 @@ Load this file **only** when `post_to_pr: true`. Every user-facing string follow
 
 ## 1. Universal Rules
 
-- **Hidden Metadata Marker (Summary Comment Only):** Start every summary comment with:
+- **Hidden Metadata Marker (Summary Comment Only):** Normalize `marker_prefix` by stripping any trailing `-->` and whitespace from `output.comment_marker` (e.g., default `"<!-- pr-auto-review -->"` → `marker_prefix = "<!-- pr-auto-review"`), and start every summary comment with:
   ```html
   <!-- pr-auto-review sha:<40-char-head-sha> -->
   ```
-  (If `output.comment_marker` is customized, keep the same `sha:<40-char-head-sha>` token inside the HTML comment so stateless `single-pr` runs can detect unchanged vs updated commits without `state.json`.)
+  (Using `<marker_prefix> sha:<40-char-reviewed_head_sha> -->` ensures both default and custom markers match reliably during `find_summary_comment` in stateless `single-pr` runs without `state.json`.)
 - **Identity Prefix:** Begin the visible text of every summary and pinpoint comment with `**[Auto review]**`. Never hardcode personal names in comment text.
 - **Strict P0–P3 Levels:** Display exact Triage levels with icons separated by a non-breaking space (`U+00A0`) to prevent wrapping: `🔴 P0`, `🟠 P1`, `🟡 P2`, `⚪ P3` (and `×<count>`).
   - Unverified findings render as `🟡 P2` with `(unverified)` / `(ยังไม่ยืนยัน)` appended to the Issue cell.
@@ -71,6 +71,7 @@ Load this file **only** when `post_to_pr: true`. Every user-facing string follow
 | `approve.enabled: false` | ` · <no_approve_or_block>` |
 | `vote_decision == none` (when `approve.enabled: true`) | ` · <not_voted> (<short reason: P0/P1 found · unverified finding · diff cap exceeded · merged before review · new commit pushed during review>)` |
 | `vote_decision == withdraw` | ` · <vote_withdrawn> (<short reason>)` |
+| `vote_decision == withdraw` failed (e.g., token lacks dismiss permission) | ` · <withdraw_failed>` |
 
 ---
 
@@ -109,6 +110,7 @@ On re-review: resolve/mark `Fixed` any pinpoint thread whose finding is now `ADD
 | `<runtime_disclaimer>` | `Code reading only, no runtime evidence` | `ผลจากการอ่านโค้ด ไม่มีหลักฐาน runtime` |
 | `<not_voted>` | `Not voted` | `ไม่โหวต` |
 | `<vote_withdrawn>` | `Vote withdrawn` | `ถอนโหวตเดิม` |
+| `<withdraw_failed>` | `Unable to auto-dismiss prior approval (insufficient permission — please dismiss manually)` | `ไม่สามารถถอนโหวตเดิมอัตโนมัติได้ (สิทธิ์ token ไม่พอ — ฝากถอนเอง)` |
 | `<no_approve_or_block>` | `Does not approve or block this PR` | `ไม่ approve และไม่ block PR นี้` |
 | `<label_what_you_see>` | `What you see` | `เห็นอะไร` |
 | `<label_why>` | `Why` | `ทำไม` |

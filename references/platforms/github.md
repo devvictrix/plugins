@@ -36,9 +36,11 @@ Return normalized PR metadata: `id`, `title`, `description`, `author`, `source_b
 - **CLI (`gh`):**
   ```bash
   gh pr view "<pr>" --repo "<owner>/<repo>" \
-    --json number,title,body,author,headRefName,baseRefName,headRefOid,state,isDraft,closingIssuesReferences,reviews
+    --json number,title,body,author,headRefName,baseRefName,headRefOid,state,isDraft,closingIssuesReferences
+  gh api --paginate "repos/<owner>/<repo>/pulls/<pr>/reviews" \
+    --jq '.[] | {id, user: .user.login, state, body}'
   ```
-  Identify the authenticated reviewer login via `gh api user --jq .login`, then inspect `reviews[]` (latest non-pending review by that user) to determine `current_user_vote` (`APPROVED` vs none) and `latest_review_id`.
+  Use the REST `/pulls/<pr>/reviews` response (numeric `id`, **not** GraphQL `PRR_...` node IDs) to inspect `current_user_vote` and `latest_review_id`. Identify the authenticated reviewer via `gh api user --jq .login`; if `gh api user` returns HTTP 403 (common with GitHub Actions `GITHUB_TOKEN` or GitHub App installation tokens), match the bot login or prior `APPROVED` reviews whose `body` starts with `**[Auto review]**`.
 - **MCP capability:** Read pull request metadata + reviews + current authenticated user identity.
 - **Status mapping:** `OPEN` → `active`, `MERGED` → `merged`, `CLOSED` → `closed`.
 - **`head_sha`:** Full 40-character `headRefOid`.
@@ -64,7 +66,13 @@ Compute total changed lines (`diff_lines = additions + deletions`) and obtain th
   gh pr view "<pr>" --repo "<owner>/<repo>" --json additions,deletions,files
   gh pr diff "<pr>" --repo "<owner>/<repo>"
   ```
-- **MCP capability:** Read pull request diff and changed-files list.
+  For `re_review: true` (incremental diff between `last_reviewed_sha` and `head_sha`), fetch:
+  ```bash
+  gh api -H "Accept: application/vnd.github.v3.diff" \
+    "repos/<owner>/<repo>/compare/<last_reviewed_sha>...<head_sha>"
+  ```
+  If the compare API returns 404 or a force-push/rebase broke ancestry between `last_reviewed_sha` and `head_sha`, fall back to the full PR diff (`gh pr diff`) and note `"force-push/rebase detected; reviewed full PR diff"`.
+- **MCP capability:** Read pull request diff, compare commits, and changed-files list.
 
 ---
 
@@ -74,9 +82,10 @@ Read any repository file at exact `<head_sha>` without a local clone (used for `
 
 - **CLI (`gh`):**
   ```bash
-  gh api "repos/<owner>/<repo>/contents/<path>?ref=<head_sha>" --jq '.content' | base64 --decode
+  gh api -H "Accept: application/vnd.github.raw+json" \
+    "repos/<owner>/<repo>/contents/<path>?ref=<head_sha>"
   ```
-  If the endpoint returns 404 for an optional convention file, treat it as absent without failing the run.
+  (Cross-platform without `base64` portability issues and supports files up to 100MB.) If the endpoint returns 404 for an optional convention file, treat it as absent without failing the run.
 - **MCP capability:** Read file contents from `<owner>/<repo>` at `<path>` and commit ref `<head_sha>`.
 
 ---
@@ -91,7 +100,7 @@ Locate the existing auto-review summary comment (enables stateless dedup in `sin
     --jq '.[] | {id, user: .user.login, body}'
   ```
 - **MCP capability:** List issue/PR comments on `<owner>/<repo>#<pr>`.
-- **Matching rule:** Find the comment whose `body` contains the configured marker prefix (default `<!-- pr-auto-review`). Parse `sha:<40-char>` from `<!-- pr-auto-review sha:<40-char> -->` to obtain `last_reviewed_sha` and `existing_id = id`. Extract any previously listed open findings from the comment table when `last_reviewed_sha != head_sha`.
+- **Matching rule:** Normalize `marker_prefix` by stripping any trailing `-->` and whitespace from `output.comment_marker` (e.g., `<!-- pr-auto-review -->` → `<!-- pr-auto-review`). Find the comment whose `body` contains `marker_prefix`. Parse `sha:<40-char>` from `<marker_prefix> sha:<40-char> -->` to obtain `last_reviewed_sha` and `existing_id = id`. Extract any previously listed open findings from the comment table when `last_reviewed_sha != head_sha`.
 
 ---
 
@@ -100,8 +109,11 @@ Locate the existing auto-review summary comment (enables stateless dedup in `sin
 Create a new summary comment or update the existing one **in place** (never post duplicate summary comments).
 
 - **Create (when `existing_id` is null):**
-  - CLI: `gh pr comment "<pr>" --repo "<owner>/<repo>" --body-file "<tmp-body.md>"` (or `gh api -X POST repos/<owner>/<repo>/issues/<pr>/comments -F body=@<tmp-body.md>` to capture the returned `id`).
-  - MCP capability: Add issue comment to `<owner>/<repo>#<pr>`.
+  - CLI (returns numeric `id` for subsequent in-place updates if SHA changes mid-review):
+    ```bash
+    gh api -X POST "repos/<owner>/<repo>/issues/<pr>/comments" -F body=@"<tmp-body.md>" --jq '.id'
+    ```
+  - MCP capability: Add issue comment to `<owner>/<repo>#<pr>` and capture returned comment ID.
 - **Update (when `existing_id` exists):**
   - CLI: `gh api -X PATCH "repos/<owner>/<repo>/issues/comments/<existing_id>" -F body=@"<tmp-body.md>"`
   - MCP capability: Update issue comment `<existing_id>` on `<owner>/<repo>`.
@@ -115,13 +127,19 @@ Only run when `output.parts` includes `pinpoint`.
 
 - **Merged/Closed PR Guard:** If PR `status != active`, **never** open new pinpoint review threads.
 - **Creating new pinpoint comments (`P0` / `P1` with `file:line` on `active` PRs):**
-  - Submit a single `COMMENT` review containing all new inline `comments[]` (path relative to repo root without leading `/`, `line`, `side: "RIGHT"`, `body`) via:
+  - Only include findings whose verified `line` lies inside a changed diff hunk on the `RIGHT` side; if a finding targets an unchanged context line outside any diff hunk (or if GitHub returns HTTP 422), keep that finding in the summary table linked via file permalink instead of failing the batch.
+  - Submit a single `COMMENT` review containing all valid new inline `comments[]` (path relative to repo root without leading `/`, `line`, `side: "RIGHT"`, `body`) and capture `review_id`:
     ```bash
-    gh api -X POST "repos/<owner>/<repo>/pulls/<pr>/reviews" --input "<review-payload.json>"
+    REVIEW_ID=$(gh api -X POST "repos/<owner>/<repo>/pulls/<pr>/reviews" --input "<review-payload.json>" --jq '.id')
+    gh api "repos/<owner>/<repo>/pulls/<pr>/reviews/${REVIEW_ID}/comments" --jq '.[] | {id, path, line, html_url}'
     ```
-    where `review-payload.json` sets `commit_id: "<head_sha>"`, `event: "COMMENT"`, and `comments: [...]`.
-  - MCP capability: Create a pull request review with line comments and event `COMMENT`.
+    where `review-payload.json` sets `commit_id: "<head_sha>"`, `event: "COMMENT"`, and `comments: [...]`. Use the fetched `html_url` values to link rows in the summary table.
+  - MCP capability: Create a pull request review with line comments and event `COMMENT`, then read the created review's comment URLs.
 - **Re-review (`re_review: true`):**
+  - Discover existing inline `**[Auto review]**` review comments (works statelessly in `single-pr` mode too) via:
+    ```bash
+    gh api --paginate "repos/<owner>/<repo>/pulls/<pr>/comments" --jq '.[] | select(.body | startswith("**[Auto review]**")) | {id, path, line, html_url, body}'
+    ```
   - Do not re-post pinpoint comments for findings that still have an open thread.
   - For previously pinpointed findings marked `ADDRESSED`, resolve the review thread via GraphQL `resolveReviewThread` if supported, or reply to the thread with `"Addressed in <sha7>."`.
 
