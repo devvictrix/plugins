@@ -1,0 +1,10 @@
+{
+  "name": "pr-auto-review",
+  "displayName": "PR Auto Review",
+  "description": "Read-only pull request auto-review skill for GitHub and Azure DevOps using a superpowers-inspired two-pass review, P0-P3 triage with Verification Gate, pluggable issue trackers, and progressive disclosure.",
+  "suggestedPrompts": [
+    "Review PR #42 on owner/repo in single-pr mode using GitHub Issues",
+    "Run batch PR auto-review using config.yaml in dry-run mode (post_to_pr=false)",
+    "Set up config.yaml for Azure DevOps batch PR auto-review with Work Items"
+  ]
+}

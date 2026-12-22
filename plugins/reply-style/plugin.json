@@ -1,0 +1,10 @@
+{
+  "name": "reply-style",
+  "displayName": "Reply Style",
+  "description": "Thai communication and reply formatting rules (BLUF, Minto, 1-3-1, SBAR, Fact sheet, Standup) with screen/API impact perspective.",
+  "suggestedPrompts": [
+    "ขอ SBAR สรุปผลกระทบของงานนี้ส่งให้ QA",
+    "เปรียบเทียบทางเลือกนี้แบบ Decision matrix + ข้อเสนอ 1-3-1",
+    "สรุปสถานะงานวันนี้แบบ Standup + Fact sheet"
+  ]
+}

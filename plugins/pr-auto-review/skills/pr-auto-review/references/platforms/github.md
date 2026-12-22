@@ -82,7 +82,7 @@ Read any repository file at exact `<head_sha>` without a local clone (used for `
 
 - **CLI (`gh`):**
   ```bash
-  gh api -H "Accept: application/vnd.github.raw+json" \
+  gh api -H "Accept: application/vnd.github.raw" \
     "repos/<owner>/<repo>/contents/<path>?ref=<head_sha>"
   ```
   (Cross-platform without `base64` portability issues and supports files up to 100MB.) If the endpoint returns 404 for an optional convention file, treat it as absent without failing the run.
